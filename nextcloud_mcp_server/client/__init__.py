@@ -14,7 +14,7 @@ from httpx2 import (
 )
 
 from ..controllers.notes_search import NotesSearchController
-from ..http import nextcloud_httpx_client, nextcloud_httpx_transport
+from ..http import loop_shared, nextcloud_httpx_client, nextcloud_httpx_transport
 from .base import STREAMING_REQUEST_EXTENSION
 from .calendar import CalendarClient
 from .collectives import CollectivesClient
@@ -180,7 +180,13 @@ class NextcloudClient:
         self._client = nextcloud_httpx_client(
             base_url=base_url,
             auth=auth,
-            transport=AsyncDisableCookieTransport(nextcloud_httpx_transport()),
+            # One pool per event loop for every client: the multi-user modes
+            # build a client per request. AsyncDisableCookieTransport has no
+            # aclose(), so closing this client leaves the pool to the next one.
+            transport=loop_shared(
+                "httpx",
+                lambda: AsyncDisableCookieTransport(nextcloud_httpx_transport()),
+            ),
             event_hooks={"request": [log_request], "response": [log_response]},
             timeout=Timeout(timeout=30, connect=5),
         )
